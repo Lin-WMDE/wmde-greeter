@@ -106,6 +106,17 @@ systemd = ["tracing-journald"]
 networkmanager = ["cosmic-dbus-networkmanager"]
 upower = ["upower_dbus"]
 
+# WMDE: release profile shared by every fork of the stack.
+#  - panic = "abort" drops .eh_frame and .gcc_except_table; catch_unwind stops catching,
+#    which in this stack only guards SVG parsing in iced's vector backends.
+#  - lto = "fat" with one codegen unit removes what monomorphisation duplicated.
+# The LTO half is expensive and single threaded; FAST=1 turns it off for development
+# builds without touching panic or opt-level, so behaviour still matches what ships.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
 [profile.dev.package.tiny-skia]
 opt-level = 2
 
