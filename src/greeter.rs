@@ -137,7 +137,7 @@ pub fn main() -> Result<(), Box<dyn Error>> {
     };
 
     // Sort user data by uid
-    user_datas.sort_by(|a, b| a.uid.cmp(&b.uid));
+    user_datas.sort_by_key(|a| a.uid);
     let (mut greeter_config, greeter_config_handler) = CosmicGreeterConfig::load();
     // Filter out users that were removed from the system since the last time we loaded config
     greeter_config.users.retain(|uid, _| {
@@ -857,7 +857,9 @@ impl App {
                             .on_submit(Message::Username),
                         )
                     }
-                    if let Some((prompt, secret, value_opt)) = &self.common.prompt_opt {
+                    if let Some((prompt, secret, value_opt)) = &self.common.prompt_opt
+                        && !self.entering_name
+                    {
                         match value_opt {
                             Some(value) => {
                                 // Only show password input when not authenticating
@@ -942,7 +944,7 @@ impl App {
                         widget::row::with_capacity(2)
                             .spacing(8.0)
                             .align_y(Alignment::Center)
-                            .push(widget::indeterminate_circular().size(16.0).bar_height(2.0))
+                            .push(widget::indeterminate_circular().size(16.0))
                             .push(widget::text(fl!("authenticating"))),
                     )
                     .width(Length::Fill)
@@ -1689,12 +1691,12 @@ impl cosmic::Application for App {
                 }
             }
             Message::Heartbeat => match self.dialog_page_opt {
-                Some(DialogPage::Restart(instant)) | Some(DialogPage::Shutdown(instant)) => {
-                    if DialogPage::remaining(instant).is_none() {
-                        return self.update(Message::DialogConfirm);
-                    }
+                Some(DialogPage::Restart(instant)) | Some(DialogPage::Shutdown(instant))
+                    if DialogPage::remaining(instant).is_none() =>
+                {
+                    return self.update(Message::DialogConfirm);
                 }
-                None => {}
+                _ => {}
             },
             Message::Exit => {
                 let mut commands = Vec::new();

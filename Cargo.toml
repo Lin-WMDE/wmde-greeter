@@ -1,6 +1,6 @@
 [package]
 name = "wmde-greeter"
-version = "1.11.0"
+version = "1.12.0"
 edition = "2024"
 
 # The PACKAGE is renamed (the binary and the i18n domain follow it: justfile takes the
@@ -18,7 +18,7 @@ vergen = { version = "8", features = ["git", "gitcl"] }
 [dependencies]
 anyhow = "1"
 async-fn-stream = "0.3"
-icu = { version = "2.2.0", features = ["compiled_data"] }
+icu = { version = "2.4.0", features = ["compiled_data"] }
 jiff = "0.2"
 jiff-icu = "0.2"
 cosmic-applets-config.workspace = true
@@ -28,7 +28,7 @@ cosmic-config = { workspace = true, features = ["calloop", "macro"] }
 cosmic-greeter-config.workspace = true
 cosmic-greeter-daemon = { package = "wmde-greeter-daemon", path = "daemon" }
 cosmic-osk-config = { git = "https://github.com/pop-os/cosmic-osk" }
-dirs = "6"
+dirs = "7"
 libcosmic = { workspace = true, features = [
     "autosize",
     "winit",
@@ -47,7 +47,7 @@ tracing-subscriber = { workspace = true, features = ["env-filter"] }
 pam-client = "0.5.0"
 pwd.workspace = true
 ron.workspace = true
-shlex = "1.3.0"
+shlex = "2.0"
 xkb-data = "0.2"
 # WMDE: translated layout names from the xkeyboard-config catalog
 gettext-rs = { version = "0.8", features = ["gettext-system"] }
@@ -55,7 +55,7 @@ libc = "0.2"
 xdg = "3.0"
 #TODO: reduce features
 tokio = { workspace = true, features = ["full"] }
-wayland-client = "0.31.14"
+wayland-client = "0.31.15"
 # cosmic-settings-subscriptions = { git = "https://github.com/pop-os/cosmic-settings-subscriptions", default-features = false, features = [
 #     "accessibility",
 #     "cosmic_a11y_manager",
@@ -75,9 +75,9 @@ cosmic-protocols = { git = "https://github.com/pop-os/cosmic-protocols", default
 # For network status using networkmanager feature
 cosmic-dbus-networkmanager = { git = "https://github.com/pop-os/dbus-settings-bindings", optional = true }
 # For logind integration using logind feature
-logind-zbus = { version = "5", optional = true }
+cosmic-login1-zbus = { git = "https://github.com/pop-os/dbus-settings-bindings", optional = true }
 # For power status with upower feature
-upower_dbus = { git = "https://github.com/pop-os/dbus-settings-bindings", optional = true }
+upower-zbus = { git = "https://github.com/pop-os/dbus-settings-bindings", optional = true }
 # Required for some features
 zbus = { workspace = true }
 # CLI arguments
@@ -89,8 +89,8 @@ i18n-embed = { version = "0.16", features = [
 ] }
 i18n-embed-fl = "0.10"
 rust-embed = "8"
-futures-util = "0.3.32"
-timedate-zbus = { git = "https://github.com/pop-os/dbus-settings-bindings" }
+futures-util = "0.3.34"
+timedate1-zbus = { git = "https://github.com/pop-os/dbus-settings-bindings" }
 cosmic-randr-shell = { workspace = true }
 kdl.workspace = true
 color-eyre.workspace = true
@@ -103,7 +103,7 @@ image = { version = "0.25", default-features = false, features = [
     "hdr",
 ] }
 # JPEG-XL support
-jxl-oxide = { version = "0.12.6", features = ["image"] }
+jxl-image-rs-integration = "0.8"
 enumflags2 = "0.7.12"
 
 [dependencies.greetd_ipc]
@@ -112,10 +112,10 @@ features = ["tokio-codec"]
 
 [features]
 default = ["logind", "networkmanager", "upower", "systemd"]
-logind = ["logind-zbus", "systemd"]
+logind = ["cosmic-login1-zbus", "systemd"]
 systemd = ["tracing-journald"]
 networkmanager = ["cosmic-dbus-networkmanager"]
-upower = ["upower_dbus"]
+upower = ["upower-zbus"]
 
 # WMDE: release profile shared by every fork of the stack.
 #  - panic = "abort" drops .eh_frame and .gcc_except_table; catch_unwind stops catching,
@@ -142,7 +142,7 @@ members = ["cosmic-greeter-config", "daemon"]
 resolver = "3"
 
 [workspace.package]
-rust-version = "1.93"
+rust-version = "1.95"
 
 [workspace.dependencies]
 tracing = "0.1"
@@ -152,8 +152,8 @@ color-eyre = "0.6.5"
 pwd = "1.4.0"
 ron = "0.12"
 serde = "1"
-tokio = "1.52.1"
-zbus = "5"
+tokio = "1.54.1"
+zbus = "6"
 kdl = "6"
 cosmic-randr-shell = { git = "https://github.com/pop-os/cosmic-randr", default-features = false }
 
@@ -207,6 +207,7 @@ libcosmic = { path = "../libcosmic" }
 cosmic-config = { path = "../libcosmic/cosmic-config" }
 cosmic-config-derive = { path = "../libcosmic/cosmic-config-derive" }
 cosmic-theme = { path = "../libcosmic/cosmic-theme" }
+cosmic-launch = { path = "../libcosmic/cosmic-launch" }
 iced = { path = "../libcosmic/iced" }
 iced_accessibility = { path = "../libcosmic/iced/accessibility" }
 iced_core = { path = "../libcosmic/iced/core" }
@@ -229,6 +230,8 @@ cosmic-applets-config = { path = "../wmde-applets/cosmic-applets-config" }
 
 [patch."https://github.com/pop-os/cosmic-settings-daemon"]
 cosmic-settings-daemon-config = { path = "../wmde-settings-daemon/cosmic-settings-daemon-config" }
+# cosmic-launch (inside libcosmic, feature "desktop") reads the terminal from it.
+cosmic-settings-config = { path = "../wmde-settings-daemon/config" }
 
 [patch."https://github.com/pop-os/cosmic-settings"]
 cosmic-settings-accessibility-subscription = { path = "../wmde-settings/subscriptions/accessibility" }
@@ -237,11 +240,15 @@ cosmic-settings-a11y-manager-subscription = { path = "../wmde-settings/subscript
 [patch."https://github.com/pop-os/cosmic-randr"]
 cosmic-randr-shell = { path = "../wmde-randr/shell" }
 
+# Every crate of this source comes from our bindings fork, one table for it (a11y-zbus via
+# the accessibility subscription, switcheroo-control-zbus via cosmic-launch in libcosmic).
 [patch."https://github.com/pop-os/dbus-settings-bindings"]
-cosmic-dbus-a11y = { path = "../wmde-dbus-settings-bindings/a11y" }
+a11y-zbus = { path = "../wmde-dbus-settings-bindings/a11y" }
 cosmic-dbus-networkmanager = { path = "../wmde-dbus-settings-bindings/networkmanager" }
-upower_dbus = { path = "../wmde-dbus-settings-bindings/upower" }
-timedate-zbus = { path = "../wmde-dbus-settings-bindings/timedate" }
+cosmic-login1-zbus = { path = "../wmde-dbus-settings-bindings/login1" }
+upower-zbus = { path = "../wmde-dbus-settings-bindings/upower" }
+timedate1-zbus = { path = "../wmde-dbus-settings-bindings/timedate1" }
+switcheroo-control-zbus = { path = "../wmde-dbus-settings-bindings/switcheroo-control" }
 
 # [patch."https://github.com/pop-os/libcosmic"]
 # iced_core = { git = "https://github.com/pop-os/libcosmic//", branch = "theme-v2" }

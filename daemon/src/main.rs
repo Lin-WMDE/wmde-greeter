@@ -129,9 +129,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .try_init()
         .wrap_err("failed to initialize logger")?;
 
-    let _conn = Builder::system()?
-        .name("fun.wmde.Greeter")?
-        .serve_at("/fun/wmde/Greeter", GreeterProxy)?
+    let _conn = Builder::system()
+        .name("fun.wmde.Greeter")
+        .serve_at("/fun/wmde/Greeter", GreeterProxy)
         .build()
         .await?;
 
