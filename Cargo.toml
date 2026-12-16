@@ -199,9 +199,9 @@ cosmic-protocols = { git = "https://github.com/pop-os/cosmic-protocols//", rev =
 # WMDE forks (local sibling paths). libcosmic carries the wmde config-root + fun.wmde.*
 # theme/toolkit ids; the sibling forks carry the renamed cross-component config ids this
 # binary reads (comp config, wallpapers, applet clock format, randr, the greeter
-# accessibility handoff). All three URL spellings, because the crates in the graph declare
-# the same source with and without a trailing slash or .git - miss one and two different
-# libcosmic end up in the graph.
+# accessibility handoff). Exactly one [patch] table per source: Cargo treats the spellings
+# with and without a trailing slash or .git as the same source, tables for it do not add
+# up, and part of the graph silently stays on upstream libcosmic.
 [patch."https://github.com/pop-os/libcosmic"]
 libcosmic = { path = "../libcosmic" }
 cosmic-config = { path = "../libcosmic/cosmic-config" }
