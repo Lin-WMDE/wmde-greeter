@@ -326,6 +326,22 @@ pub struct App {
 }
 
 impl App {
+    /// Mirrors the lock state into logind's LockedHint, which other programs read to tell
+    /// a locked session (notification daemons, for one, hide banners while it is set).
+    fn locked_hint(&self, locked: bool) -> Task<Message> {
+        #[cfg(feature = "logind")]
+        if self.flags.logind_available {
+            return cosmic::task::future::<(), ()>(async move {
+                if let Err(err) = crate::logind::set_locked_hint(locked).await {
+                    tracing::warn!("failed to set LockedHint to {}: {}", locked, err);
+                }
+            })
+            .discard();
+        }
+        let _ = locked;
+        Task::none()
+    }
+
     fn menu(&self, surface_id: SurfaceId) -> Element<'_, Message> {
         let window_width = self
             .common
@@ -995,8 +1011,9 @@ impl cosmic::Application for App {
                         ))
                         .abortable();
 
-                    let mut commands = Vec::with_capacity(self.common.surface_ids.len() + 1);
+                    let mut commands = Vec::with_capacity(self.common.surface_ids.len() + 2);
                     commands.push(locked_task);
+                    commands.push(self.locked_hint(true));
 
                     self.state = State::Locked {
                         task_handle: locked_handle,
@@ -1064,7 +1081,7 @@ impl cosmic::Application for App {
                     tracing::info!("session unlocked");
                     self.state = State::Unlocked;
 
-                    let mut commands = Vec::new();
+                    let mut commands = vec![self.locked_hint(false)];
                     for surface_id in self.common.surface_ids.values() {
                         self.common.surface_names.remove(surface_id);
                         self.common.window_size.remove(surface_id);

@@ -54,6 +54,21 @@ pub async fn suspend() -> zbus::Result<()> {
     manager.suspend(false).await
 }
 
+/// Sets LockedHint on the session the locker belongs to: the one of its parent, the session
+/// process, as in `handler`. logind lets the session owner set it without polkit.
+pub async fn set_locked_hint(locked: bool) -> zbus::Result<()> {
+    let connection = Connection::system().await?;
+    let manager = ManagerProxy::new(&connection).await?;
+    let session_path = manager
+        .get_session_by_PID(std::os::unix::process::parent_id())
+        .await?;
+    let session = SessionProxy::builder(&connection)
+        .path(&session_path)
+        .build()
+        .await?;
+    session.set_locked_hint(locked).await
+}
+
 async fn inhibit(manager: &ManagerProxy<'_>) -> zbus::Result<OwnedFd> {
     let what = InhibitType::Sleep;
     let who = "WMDE Greeter";
