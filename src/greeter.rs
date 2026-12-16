@@ -430,6 +430,9 @@ pub struct App {
 
     accessibility: Accessibility,
     authenticating: bool,
+    /// WMDE: the session has started and greetd is handing the screen over to it
+    /// (`GREETD_HANDOVER`); no new login surfaces from here on.
+    handed_over: bool,
 }
 
 #[derive(Default)]
@@ -1202,6 +1205,7 @@ impl cosmic::Application for App {
             randr_list: None,
             surface_id_pairs: Vec::new(),
             authenticating: false,
+            handed_over: false,
         };
         (app, Task::batch(tasks))
     }
@@ -1231,6 +1235,9 @@ impl cosmic::Application for App {
                 match output_event {
                     OutputEvent::Created(output_info_opt) => {
                         tracing::info!("output {}: created", output.id());
+                        if self.handed_over {
+                            return Task::none();
+                        }
 
                         let surface_id = SurfaceId::unique();
                         let subsurface_id = SurfaceId::unique();
@@ -1715,6 +1722,8 @@ impl cosmic::Application for App {
                 // would blank the screen before the session is there.
                 if std::env::var_os("GREETD_HANDOVER").is_none() {
                     commands.push(Task::perform(async { process::exit(0) }, |x| x));
+                } else {
+                    self.handed_over = true;
                 }
                 return Task::batch(commands);
             }
