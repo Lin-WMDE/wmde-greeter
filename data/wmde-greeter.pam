@@ -16,7 +16,16 @@
 # reports "greeter exited without creating a session", and the screen stays black. The
 # same applies to the session of whoever logs in through the greeter. Arch's own
 # /etc/pam.d/greetd includes system-local-login for exactly this reason.
+#
+# gnome-keyring: when it is installed, the login password unlocks the login keyring (auth;
+# the locker's unlock does the same) and the session starts the daemon (session), which
+# start-wmde then initialises. The leading `-` keeps PAM quiet when it is not installed.
+# greetd runs the greeter's own session through this service too (there is no
+# greetd-greeter service), so the session line skips the greeter's system user.
 auth       include   system-login
+-auth      optional  pam_gnome_keyring.so
 account    include   system-login
 password   include   system-login
 session    include   system-login
+session    [success=1 default=ignore]  pam_succeed_if.so quiet user = wmde-greeter
+-session   optional  pam_gnome_keyring.so auto_start
