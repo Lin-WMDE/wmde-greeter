@@ -1184,6 +1184,10 @@ impl cosmic::Application for App {
     fn update(&mut self, message: Self::Message) -> Task<Message> {
         match message {
             Message::Common(common_message) => {
+                // WMDE: Escape closes an open list, as it closes a menu.
+                if common_message.is_escape() && self.dropdown_opt.take().is_some() {
+                    return self.common.dropdown_blur_rects(false);
+                }
                 if matches!(&common_message, common::Message::Prompt(_, _, Some(_)))
                     && self.authenticating
                 {

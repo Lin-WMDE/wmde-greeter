@@ -82,7 +82,7 @@ pub fn subscription() -> Subscription<Message> {
                                             _ = sender
                                                 .send(
                                                     common::Message::Prompt(
-                                                        auth_message,
+                                                        crate::localize::pam_text(&auth_message),
                                                         true,
                                                         Some(String::new()),
                                                     )
@@ -94,7 +94,7 @@ pub fn subscription() -> Subscription<Message> {
                                             _ = sender
                                                 .send(
                                                     common::Message::Prompt(
-                                                        auth_message,
+                                                        crate::localize::pam_text(&auth_message),
                                                         false,
                                                         Some(String::new()),
                                                     )
@@ -106,7 +106,7 @@ pub fn subscription() -> Subscription<Message> {
                                             _ = sender
                                                 .send(
                                                     common::Message::Prompt(
-                                                        auth_message,
+                                                        crate::localize::pam_text(&auth_message),
                                                         false,
                                                         None,
                                                     )
@@ -116,7 +116,11 @@ pub fn subscription() -> Subscription<Message> {
                                         }
                                         greetd_ipc::AuthMessageType::Error => {
                                             // PAM_ERROR_MSG: a failed attempt, not a dead session.
-                                            _ = sender.send(Message::AuthError(auth_message)).await;
+                                            _ = sender
+                                                .send(Message::AuthError(
+                                                    crate::localize::pam_text(&auth_message),
+                                                ))
+                                                .await;
                                         }
                                     },
                                     greetd_ipc::Response::Error {

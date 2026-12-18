@@ -213,6 +213,16 @@ pub enum Message {
     KeyboardLayoutWayland(keyboard_layout_wayland::Event),
 }
 
+impl Message {
+    /// WMDE: an Escape press. A focused field gives it up, so it arrives here even then.
+    pub fn is_escape(&self) -> bool {
+        matches!(
+            self,
+            Message::Key(_, Key::Named(iced::keyboard::key::Named::Escape), _)
+        )
+    }
+}
+
 impl<M: From<Message> + Send + 'static> Common<M> {
     pub fn init(mut core: Core) -> (Self, Task<M>) {
         core.window.show_window_menu = false;

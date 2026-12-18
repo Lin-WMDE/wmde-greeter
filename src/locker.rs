@@ -166,7 +166,12 @@ impl Conversation {
         futures::executor::block_on(async {
             self.msg_tx
                 .send(cosmic::Action::App(
-                    common::Message::Prompt(prompt.to_string(), secret, Some(String::new())).into(),
+                    common::Message::Prompt(
+                        crate::localize::pam_text(prompt),
+                        secret,
+                        Some(String::new()),
+                    )
+                    .into(),
                 ))
                 .await
         })
@@ -195,7 +200,7 @@ impl Conversation {
         futures::executor::block_on(async {
             self.msg_tx
                 .send(cosmic::Action::App(
-                    common::Message::Prompt(prompt.to_string(), false, None).into(),
+                    common::Message::Prompt(crate::localize::pam_text(prompt), false, None).into(),
                 ))
                 .await
         })
@@ -213,7 +218,9 @@ impl Conversation {
 
         futures::executor::block_on(async {
             self.msg_tx
-                .send(cosmic::Action::App(Message::Error(prompt.to_string())))
+                .send(cosmic::Action::App(Message::Error(
+                    crate::localize::pam_text(prompt),
+                )))
                 .await
         })
         .map_err(|err| {
@@ -720,6 +727,10 @@ impl cosmic::Application for App {
         match message {
             Message::None => {}
             Message::Common(common_message) => {
+                // WMDE: Escape closes an open list, as it closes a menu.
+                if common_message.is_escape() && self.dropdown_opt.take().is_some() {
+                    return self.common.dropdown_blur_rects(false);
+                }
                 if matches!(&common_message, common::Message::Prompt(_, _, Some(_)))
                     && self.authenticating
                 {
