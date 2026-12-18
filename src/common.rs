@@ -1,5 +1,6 @@
 use cosmic::app::{Core, Task};
 use cosmic::iced::core::SmolStr;
+use cosmic::iced::core::text::{Ellipsize, EllipsizeHeightLimit};
 use cosmic::iced::event::wayland::{Event as WaylandEvent, OutputEvent, SessionLockEvent};
 use cosmic::iced::event::{self};
 use cosmic::iced::keyboard::{Event as KeyEvent, Key, Modifiers};
@@ -23,7 +24,99 @@ use crate::keyboard_layout_wayland;
 // WMDE: 800, as in 1.8. Upstream widened the card to 866 in ce726d8 to make room for the
 // on-screen keyboard button, which WMDE does not ship.
 pub const MAX_WIDTH: f32 = 800.;
-pub const DEFAULT_MENU_ITEM_HEIGHT: f32 = 36.;
+
+// WMDE: the dropdown lists of both screens are menus: a frame of 1 in component.divider with
+// the menu radius, rows of `menu::ITEM_HEIGHT` from frame to frame, the check mark of the
+// chosen row in the accent color in the leading icon column. A list is as wide as its widest
+// label, within the bounds of the panel menus.
+const MENU_TEXT_SIZE: f32 = 12.0;
+const MENU_MIN_WIDTH: f32 = 200.0;
+const MENU_MAX_WIDTH: f32 = 360.0;
+
+/// Row of a dropdown list.
+pub fn menu_item<'a, M: Clone + 'a>(
+    label: impl Into<std::borrow::Cow<'a, str>> + 'a,
+    checked: bool,
+    message: M,
+) -> cosmic::Element<'a, M> {
+    let check = checked.then(|| {
+        widget::icon::from_name("object-select-symbolic")
+            .size(widget::menu::ICON_SIZE)
+            .icon()
+            .class(cosmic::theme::Svg::Custom(std::rc::Rc::new(|theme| {
+                iced::widget::svg::Style {
+                    color: Some(theme.cosmic().accent_text_color().into()),
+                }
+            })))
+            .into()
+    });
+    widget::menu::menu_button(vec![
+        widget::menu::icon_column(check),
+        widget::text(label)
+            .size(MENU_TEXT_SIZE)
+            .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
+            .into(),
+    ])
+    .on_press(message)
+    .into()
+}
+
+/// Width of a dropdown list whose rows carry `labels`.
+pub fn menu_width<'a>(labels: impl IntoIterator<Item = &'a str>) -> f32 {
+    use iced::advanced::text::{self, Text, paragraph::Plain};
+    type Paragraph = <cosmic::Renderer as text::Renderer>::Paragraph;
+
+    let widest = labels
+        .into_iter()
+        .map(|label| {
+            Plain::<Paragraph>::new(Text {
+                content: label.to_string(),
+                bounds: Size::INFINITE,
+                size: iced::Pixels(MENU_TEXT_SIZE),
+                line_height: text::LineHeight::default(),
+                font: cosmic::font::default(),
+                align_x: text::Alignment::Left,
+                align_y: iced::alignment::Vertical::Top,
+                shaping: text::Shaping::Advanced,
+                wrapping: text::Wrapping::default(),
+                ellipsize: text::Ellipsize::default(),
+            })
+            .min_width()
+            .ceil()
+        })
+        .fold(0.0, f32::max);
+    // Frame, item padding, icon column, label, item padding, frame.
+    let padding = f32::from(widget::menu::ITEM_PADDING);
+    (2.0 + padding + f32::from(widget::menu::ICON_SIZE) + widget::menu::ICON_GAP + widest + padding)
+        .ceil()
+        .clamp(MENU_MIN_WIDTH, MENU_MAX_WIDTH)
+}
+
+/// Surface of a dropdown list.
+pub fn menu_surface<'a, M: 'a>(
+    content: impl Into<cosmic::Element<'a, M>>,
+    width: f32,
+) -> widget::Container<'a, M, cosmic::Theme> {
+    widget::container(content)
+        .padding(1.0 + widget::menu::PADDING)
+        .class(cosmic::theme::Container::custom(|theme| {
+            let cosmic = theme.cosmic();
+            let component = &cosmic.background(theme.transparent).component;
+            widget::container::Style {
+                icon_color: Some(component.on.into()),
+                text_color: Some(component.on.into()),
+                background: Some(iced::Background::Color(component.base.into())),
+                border: iced::Border {
+                    radius: widget::menu::RADIUS.into(),
+                    width: 1.0,
+                    color: component.divider.into(),
+                },
+                shadow: iced::Shadow::default(),
+                snap: true,
+            }
+        }))
+        .width(iced::Length::Fixed(width))
+}
 
 /// Path of the picture behind the login screen and the lock screen.
 ///

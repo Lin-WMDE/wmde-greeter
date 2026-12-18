@@ -25,9 +25,7 @@ use cosmic::iced::platform_specific::shell::wayland::commands::subsurface::repos
 use cosmic::iced::runtime::core::window::Id as SurfaceId;
 use cosmic::iced::runtime::platform_specific::wayland::CornerRadius;
 use cosmic::iced::runtime::platform_specific::wayland::subsurface::SctkSubsurfaceSettings;
-use cosmic::iced::{
-    self, Alignment, Background, Border, Length, Point, Rectangle, Size, Subscription, window,
-};
+use cosmic::iced::{self, Alignment, Length, Point, Rectangle, Size, Subscription, window};
 use cosmic::surface::action::{LiveSettings, app_layer_shell};
 use cosmic::widget::{id_container, text};
 use cosmic::{Element, executor, surface, theme, widget};
@@ -54,7 +52,7 @@ use wayland_client::Proxy;
 use wayland_client::protocol::wl_output::WlOutput;
 use zbus::{Connection, proxy};
 
-use crate::common::{self, Common, DEFAULT_MENU_ITEM_HEIGHT, MAX_WIDTH};
+use crate::common::{self, Common, MAX_WIDTH};
 use crate::fl;
 
 static USERNAME_ID: LazyLock<iced::id::Id> = LazyLock::new(|| iced::id::Id::new("username-id"));
@@ -521,65 +519,20 @@ impl App {
                 );
             }
 
-            //TODO: move code for custom dropdowns to libcosmic
-            fn menu_checklist<'a>(
-                label: impl Into<std::borrow::Cow<'a, str>> + 'a,
-                value: bool,
-                message: Message,
-            ) -> Element<'a, Message> {
-                Element::from(
-                    widget::menu::menu_button(vec![
-                        if value {
-                            widget::icon::from_name("object-select-symbolic")
-                                .size(16)
-                                .icon()
-                                .width(Length::Fixed(16.0))
-                                .into()
-                        } else {
-                            widget::space::horizontal()
-                                .width(Length::Fixed(17.0))
-                                .into()
-                        },
-                        widget::space::horizontal().width(Length::Fixed(8.0)).into(),
-                        widget::text(label)
-                            .align_x(iced::alignment::Horizontal::Left)
-                            .into(),
-                    ])
-                    .on_press(message),
-                )
-            }
-            let dropdown_menu = |items: Vec<_>| {
+            let dropdown_menu = |items: Vec<_>, width: f32| {
                 let item_cnt = items.len();
 
                 let items = widget::menu::menu_column::MenuColumn::with_children(items);
                 let items = if item_cnt > 7 {
                     Element::from(
                         widget::scrollable(items)
-                            .height(Length::Fixed(DEFAULT_MENU_ITEM_HEIGHT * 7.)),
+                            .height(Length::Fixed(widget::menu::ITEM_HEIGHT * 7.)),
                     )
                 } else {
                     Element::from(items)
                 };
 
-                let menu = widget::container(items)
-                    .padding(1)
-                    //TODO: move style to libcosmic
-                    .class(theme::Container::custom(|theme| {
-                        let cosmic = theme.cosmic();
-                        let component = &cosmic.background(theme.transparent).component;
-                        widget::container::Style {
-                            icon_color: Some(component.on.into()),
-                            text_color: Some(component.on.into()),
-                            background: Some(Background::Color(component.base.into())),
-                            border: Border {
-                                radius: 8.0.into(),
-                                width: 1.0,
-                                color: component.divider.into(),
-                            },
-                            ..Default::default()
-                        }
-                    }))
-                    .width(Length::Fixed(240.0));
+                let menu = common::menu_surface(items, width);
 
                 if let Some(t) = self.common.rectangle_tracker.as_ref() {
                     Element::from(t.container((id, true), menu))
@@ -621,13 +574,19 @@ impl App {
             if matches!(self.dropdown_opt, Some(Dropdown::Keyboard)) {
                 let mut items = Vec::with_capacity(self.common.active_layouts.len());
                 for (i, layout) in self.common.active_layouts.iter().enumerate() {
-                    items.push(menu_checklist(
+                    items.push(common::menu_item(
                         &layout.description,
                         i == self.common.current_keyboard_layout,
                         Message::KeyboardLayout(i),
                     ));
                 }
-                input_button = input_button.popup(dropdown_menu(items));
+                let width = common::menu_width(
+                    self.common
+                        .active_layouts
+                        .iter()
+                        .map(|layout| layout.description.as_str()),
+                );
+                input_button = input_button.popup(dropdown_menu(items, width));
             }
 
             let mut user_button = widget::popover(
@@ -639,32 +598,36 @@ impl App {
             if matches!(self.dropdown_opt, Some(Dropdown::User)) {
                 let mut items = Vec::with_capacity(self.usernames.len());
                 for (name, full_name) in self.usernames.iter() {
-                    items.push(menu_checklist(
+                    items.push(common::menu_item(
                         full_name,
                         name == &self.selected_username.username,
                         Message::Username(name.clone()),
                     ));
                 }
                 let item_cnt = items.len();
-                let menu_button = widget::menu::menu_button(vec![
-                    Element::from(widget::space::horizontal().width(Length::Fixed(10.0))),
-                    widget::text(fl!("enter-user"))
-                        .align_x(iced::alignment::Horizontal::Left)
-                        .into(),
-                ])
-                .on_press(Message::EnterUser(true, String::new()))
-                .into();
+                let enter_user = fl!("enter-user");
+                let width = common::menu_width(
+                    self.usernames
+                        .iter()
+                        .map(|(_, full_name)| full_name.as_str())
+                        .chain(std::iter::once(enter_user.as_str())),
+                );
+                let menu_button =
+                    common::menu_item(enter_user, false, Message::EnterUser(true, String::new()));
                 let items = if item_cnt >= 6 {
-                    dropdown_menu(vec![
-                        widget::scrollable(widget::column::with_children(items))
-                            .height(Length::Fixed(DEFAULT_MENU_ITEM_HEIGHT * 6.))
-                            .into(),
-                        widget::divider::horizontal::light().into(),
-                        menu_button,
-                    ])
+                    dropdown_menu(
+                        vec![
+                            widget::scrollable(widget::column::with_children(items))
+                                .height(Length::Fixed(widget::menu::ITEM_HEIGHT * 6.))
+                                .into(),
+                            widget::menu::divider(),
+                            menu_button,
+                        ],
+                        width,
+                    )
                 } else {
                     items.push(menu_button);
-                    dropdown_menu(items)
+                    dropdown_menu(items, width)
                 };
 
                 user_button = user_button.popup(items);
@@ -679,13 +642,14 @@ impl App {
             if matches!(self.dropdown_opt, Some(Dropdown::Session)) {
                 let mut items = Vec::with_capacity(self.session_names.len());
                 for session_name in self.session_names.iter() {
-                    items.push(menu_checklist(
+                    items.push(common::menu_item(
                         session_name,
                         session_name == &self.selected_session,
                         Message::Session(session_name.clone()),
                     ));
                 }
-                session_button = session_button.popup(dropdown_menu(items));
+                let width = common::menu_width(self.session_names.iter().map(String::as_str));
+                session_button = session_button.popup(dropdown_menu(items, width));
             }
 
             // Accessibility menu as a popup dialog
@@ -699,28 +663,34 @@ impl App {
             .position(widget::popover::Position::Bottom);
 
             if matches!(self.dropdown_opt, Some(Dropdown::Accessibility)) {
-                let mut items = Vec::new();
-                items.push(menu_checklist(
-                    fl!("accessibility", "screen-reader"),
-                    self.accessibility.screen_reader.is_some(),
-                    Message::ScreenReader(self.accessibility.screen_reader.is_none()),
-                ));
-                items.push(menu_checklist(
-                    fl!("accessibility", "magnifier"),
-                    self.accessibility.magnifier,
-                    Message::Magnifier(!self.accessibility.magnifier),
-                ));
-                items.push(menu_checklist(
-                    fl!("accessibility", "high-contrast"),
-                    self.accessibility.high_contrast,
-                    Message::HighContrast(!self.accessibility.high_contrast),
-                ));
-                items.push(menu_checklist(
-                    fl!("accessibility", "invert-colors"),
-                    self.accessibility.invert_colors,
-                    Message::InvertColors(!self.accessibility.invert_colors),
-                ));
-                accessibility_dropdown = accessibility_dropdown.popup(dropdown_menu(items));
+                let entries = [
+                    (
+                        fl!("accessibility", "screen-reader"),
+                        self.accessibility.screen_reader.is_some(),
+                        Message::ScreenReader(self.accessibility.screen_reader.is_none()),
+                    ),
+                    (
+                        fl!("accessibility", "magnifier"),
+                        self.accessibility.magnifier,
+                        Message::Magnifier(!self.accessibility.magnifier),
+                    ),
+                    (
+                        fl!("accessibility", "high-contrast"),
+                        self.accessibility.high_contrast,
+                        Message::HighContrast(!self.accessibility.high_contrast),
+                    ),
+                    (
+                        fl!("accessibility", "invert-colors"),
+                        self.accessibility.invert_colors,
+                        Message::InvertColors(!self.accessibility.invert_colors),
+                    ),
+                ];
+                let width = common::menu_width(entries.iter().map(|(label, ..)| label.as_str()));
+                let items = entries
+                    .into_iter()
+                    .map(|(label, checked, message)| common::menu_item(label, checked, message))
+                    .collect();
+                accessibility_dropdown = accessibility_dropdown.popup(dropdown_menu(items, width));
             }
 
             let accessibility_button = accessibility_dropdown;

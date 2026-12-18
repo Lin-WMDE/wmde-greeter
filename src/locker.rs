@@ -12,9 +12,7 @@ use cosmic::iced::platform_specific::shell::wayland::commands::session_lock::{
 };
 use cosmic::iced::runtime::core::window::Id as SurfaceId;
 use cosmic::iced::runtime::platform_specific::wayland::subsurface::SctkSubsurfaceSettings;
-use cosmic::iced::{
-    self, Alignment, Background, Border, Length, Point, Rectangle, Size, Subscription,
-};
+use cosmic::iced::{self, Alignment, Length, Point, Rectangle, Size, Subscription};
 use cosmic::surface::action::LiveSettings;
 use cosmic::{Element, executor, surface, theme, widget};
 use cosmic_config::CosmicConfigEntry;
@@ -35,7 +33,7 @@ use tracing_subscriber::{EnvFilter, fmt};
 use wayland_client::Proxy;
 use wayland_client::protocol::wl_output::WlOutput;
 
-use crate::common::{self, Common, DEFAULT_MENU_ITEM_HEIGHT, MAX_WIDTH};
+use crate::common::{self, Common, MAX_WIDTH};
 use crate::fl;
 
 /// Minimum time duration of a PAM attempt.
@@ -374,62 +372,20 @@ impl App {
                 );
             }
 
-            //TODO: move code for custom dropdowns to libcosmic
-            let menu_checklist = |label, value, message| {
-                Element::from(
-                    widget::menu::menu_button(vec![
-                        if value {
-                            widget::icon::from_name("object-select-symbolic")
-                                .size(16)
-                                .icon()
-                                .width(Length::Fixed(16.0))
-                                .into()
-                        } else {
-                            widget::space::horizontal()
-                                .width(Length::Fixed(17.0))
-                                .into()
-                        },
-                        widget::space::horizontal().width(Length::Fixed(8.0)).into(),
-                        widget::text(label)
-                            .align_x(iced::alignment::Horizontal::Left)
-                            .into(),
-                    ])
-                    .on_press(message),
-                )
-            };
-            let dropdown_menu = |items: Vec<_>| {
+            let dropdown_menu = |items: Vec<_>, width: f32| {
                 let item_cnt = items.len();
 
                 let items = widget::menu::menu_column::MenuColumn::with_children(items);
                 let items = if item_cnt > 7 {
                     Element::from(
                         widget::scrollable(items)
-                            .height(Length::Fixed(DEFAULT_MENU_ITEM_HEIGHT * 7.)),
+                            .height(Length::Fixed(widget::menu::ITEM_HEIGHT * 7.)),
                     )
                 } else {
                     Element::from(items)
                 };
 
-                let menu: widget::Container<'_, Message, cosmic::prelude::Theme> =
-                    widget::container(items)
-                        .padding(1)
-                        //TODO: move style to libcosmic
-                        .class(theme::Container::custom(|theme| {
-                            let cosmic = theme.cosmic();
-                            let component = &cosmic.background(theme.transparent).component;
-                            widget::container::Style {
-                                icon_color: Some(component.on.into()),
-                                text_color: Some(component.on.into()),
-                                background: Some(Background::Color(component.base.into())),
-                                border: Border {
-                                    radius: 8.0.into(),
-                                    width: 1.0,
-                                    color: component.divider.into(),
-                                },
-                                ..Default::default()
-                            }
-                        }))
-                        .width(Length::Fixed(240.0));
+                let menu = common::menu_surface(items, width);
 
                 if let Some(t) = self.common.rectangle_tracker.as_ref() {
                     Element::from(t.container((surface_id, true), menu))
@@ -471,13 +427,19 @@ impl App {
             if matches!(self.dropdown_opt, Some(Dropdown::Keyboard)) {
                 let mut items = Vec::with_capacity(self.common.active_layouts.len());
                 for (i, layout) in self.common.active_layouts.iter().enumerate() {
-                    items.push(menu_checklist(
+                    items.push(common::menu_item(
                         &layout.description,
                         i == self.common.current_keyboard_layout,
                         Message::KeyboardLayout(i),
                     ));
                 }
-                input_button = input_button.popup(dropdown_menu(items));
+                let width = common::menu_width(
+                    self.common
+                        .active_layouts
+                        .iter()
+                        .map(|layout| layout.description.as_str()),
+                );
+                input_button = input_button.popup(dropdown_menu(items, width));
             }
 
             //TODO: implement these buttons
