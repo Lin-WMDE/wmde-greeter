@@ -371,6 +371,7 @@ pub enum Message {
     DialogCancel,
     DialogConfirm,
     DropdownToggle(Dropdown),
+    DropdownClose(Dropdown),
     Error(String),
     Exit,
     // Sets channel used to communicate with the greetd IPC subscription.
@@ -570,7 +571,8 @@ impl App {
                 )
                 .max_width(80),
             )
-            .position(widget::popover::Position::Bottom);
+            .position(widget::popover::Position::Bottom)
+            .on_close(Message::DropdownClose(Dropdown::Keyboard));
             if matches!(self.dropdown_opt, Some(Dropdown::Keyboard)) {
                 let mut items = Vec::with_capacity(self.common.active_layouts.len());
                 for (i, layout) in self.common.active_layouts.iter().enumerate() {
@@ -594,7 +596,8 @@ impl App {
                     .padding(12.0)
                     .on_press(Message::DropdownToggle(Dropdown::User)),
             )
-            .position(widget::popover::Position::Bottom);
+            .position(widget::popover::Position::Bottom)
+            .on_close(Message::DropdownClose(Dropdown::User));
             if matches!(self.dropdown_opt, Some(Dropdown::User)) {
                 let mut items = Vec::with_capacity(self.usernames.len());
                 for (name, full_name) in self.usernames.iter() {
@@ -638,7 +641,8 @@ impl App {
                     .padding(12.0)
                     .on_press(Message::DropdownToggle(Dropdown::Session)),
             )
-            .position(widget::popover::Position::Bottom);
+            .position(widget::popover::Position::Bottom)
+            .on_close(Message::DropdownClose(Dropdown::Session));
             if matches!(self.dropdown_opt, Some(Dropdown::Session)) {
                 let mut items = Vec::with_capacity(self.session_names.len());
                 for session_name in self.session_names.iter() {
@@ -660,7 +664,8 @@ impl App {
                 .padding(12.0)
                 .on_press(Message::DropdownToggle(Dropdown::Accessibility)),
             )
-            .position(widget::popover::Position::Bottom);
+            .position(widget::popover::Position::Bottom)
+            .on_close(Message::DropdownClose(Dropdown::Accessibility));
 
             if matches!(self.dropdown_opt, Some(Dropdown::Accessibility)) {
                 let entries = [
@@ -1608,6 +1613,14 @@ impl cosmic::Application for App {
                     }
                 }
             },
+            // WMDE: a press outside an open list closes it, as it closes a menu. Only the list it
+            // names: the press may be the one that opened another list.
+            Message::DropdownClose(dropdown) => {
+                if self.dropdown_opt == Some(dropdown) {
+                    self.dropdown_opt = None;
+                    return self.common.dropdown_blur_rects(false);
+                }
+            }
             Message::DropdownToggle(dropdown) => {
                 if self.dropdown_opt == Some(dropdown) {
                     self.dropdown_opt = None;
