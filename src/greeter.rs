@@ -1412,7 +1412,8 @@ impl cosmic::Application for App {
                 }
             }
             Message::Username(username) => {
-                if self.dropdown_opt == Some(Dropdown::User) {
+                let list_closed = self.dropdown_opt == Some(Dropdown::User);
+                if list_closed {
                     self.dropdown_opt = None;
                 }
                 if self.entering_name || username != self.selected_username.username {
@@ -1453,6 +1454,11 @@ impl cosmic::Application for App {
                             }),
                         ]);
                     }
+                }
+                // WMDE: the blur under the list goes with it on every path, the same user
+                // picked again included.
+                if list_closed {
+                    return self.common.dropdown_blur_rects(false);
                 }
             }
             Message::ConfigUpdateUser => {
@@ -1636,7 +1642,9 @@ impl cosmic::Application for App {
                 }
                 self.common.current_keyboard_layout = layout_i;
                 if self.dropdown_opt == Some(Dropdown::Keyboard) {
-                    self.dropdown_opt = None
+                    self.dropdown_opt = None;
+                    // WMDE: the blur under the list goes with it, as in the locker.
+                    return self.common.dropdown_blur_rects(false);
                 }
             }
             Message::Suspend => {
