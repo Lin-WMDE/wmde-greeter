@@ -21,7 +21,7 @@ use std::any::TypeId;
 use std::ffi::{CStr, CString};
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use std::{env, fs, process};
 use tokio::sync::mpsc;
@@ -147,9 +147,93 @@ pub fn pam_thread(username: String, conversation: Conversation) -> Result<(), pa
     Ok(())
 }
 
+/// WMDE: the PAM attempts of the lock screen, kept apart from the lock they serve.
+///
+/// An attempt starts when the session locks and ends only when PAM is done with it. An unlock
+/// from outside (`loginctl unlock-session`, logind's Unlock signal) leaves it waiting at its
+/// prompt, and the next lock shows that same prompt again. Ending the attempt on such an
+/// unlock would fail the conversation, `pam_get_authtok` turns any failed conversation into
+/// `PAM_AUTHTOK_ERR`, and `pam_faillock authfail` would then count the unlock as a wrong
+/// password.
+fn pam_worker(username: String) -> impl futures::Stream<Item = Message> {
+    cosmic::iced::stream::channel(
+        16,
+        |mut msg_tx: futures::channel::mpsc::Sender<Message>| async move {
+            let (start_tx, mut start_rx) = mpsc::channel(4);
+            if msg_tx.send(Message::PamWorker(start_tx)).await.is_err() {
+                return;
+            }
+
+            // A lock starts the first attempt, and the next one after a success.
+            while start_rx.recv().await.is_some() {
+                loop {
+                    let attempt_start = tokio::time::Instant::now();
+                    let (value_tx, value_rx) = mpsc::channel(16);
+                    let pending_prompt = Arc::new(Mutex::new(None));
+                    let mut attempt = task::spawn_blocking({
+                        let username = username.clone();
+                        let conversation = Conversation {
+                            msg_tx: msg_tx.clone(),
+                            value_tx: value_tx.clone(),
+                            value_rx,
+                            pending_prompt: pending_prompt.clone(),
+                        };
+                        move || pam_thread(username, conversation)
+                    });
+
+                    let pam_res = loop {
+                        tokio::select! {
+                            res = &mut attempt => break res.unwrap(),
+                            Some(()) = start_rx.recv() => {
+                                // Locked again while the attempt waits for an answer.
+                                let prompt = lock_pending(&pending_prompt).clone();
+                                if let Some(prompt) = prompt {
+                                    tracing::info!("showing the pending PAM prompt again");
+                                    let _ = msg_tx.send(Message::Channel(value_tx.clone())).await;
+                                    let _ = msg_tx.send(prompt).await;
+                                }
+                            }
+                        }
+                    };
+
+                    match pam_res {
+                        Ok(()) => {
+                            tracing::info!("successfully authenticated");
+                            let _ = msg_tx.send(Message::Unlock).await;
+                            break;
+                        }
+                        Err(err) => {
+                            tracing::warn!("authentication error: {}", err);
+                            let _ = msg_tx
+                                .send(Message::Error(pam_error_to_message(&err)))
+                                .await;
+                        }
+                    }
+
+                    let retry_at = attempt_start + PAM_MIN_ATTEMPT_DURATION;
+                    tokio::time::sleep_until(retry_at).await;
+                }
+            }
+        },
+    )
+}
+
+fn lock_pending(
+    pending_prompt: &Mutex<Option<Message>>,
+) -> std::sync::MutexGuard<'_, Option<Message>> {
+    // The guarded value is a plain message: a panic elsewhere cannot leave it half written.
+    pending_prompt
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 pub struct Conversation {
-    msg_tx: futures::channel::mpsc::Sender<cosmic::Action<Message>>,
+    msg_tx: futures::channel::mpsc::Sender<Message>,
+    // WMDE: the sender of `value_rx`, handed to the screen with every prompt, and the prompt
+    // waiting for an answer, which `pam_worker` shows again on the next lock.
+    value_tx: mpsc::Sender<String>,
     value_rx: mpsc::Receiver<String>,
+    pending_prompt: Arc<Mutex<Option<Message>>>,
 }
 
 impl Conversation {
@@ -163,17 +247,19 @@ impl Conversation {
             pam_client::ErrorCode::CONV_ERR
         })?;
 
+        let prompt_message: Message = common::Message::Prompt(
+            crate::localize::pam_text(prompt),
+            secret,
+            Some(String::new()),
+        )
+        .into();
+        *lock_pending(&self.pending_prompt) = Some(prompt_message.clone());
+
         futures::executor::block_on(async {
             self.msg_tx
-                .send(cosmic::Action::App(
-                    common::Message::Prompt(
-                        crate::localize::pam_text(prompt),
-                        secret,
-                        Some(String::new()),
-                    )
-                    .into(),
-                ))
-                .await
+                .send(Message::Channel(self.value_tx.clone()))
+                .await?;
+            self.msg_tx.send(prompt_message).await
         })
         .map_err(|err| {
             tracing::error!("failed to send prompt: {:?}", err);
@@ -184,6 +270,7 @@ impl Conversation {
             tracing::error!("failed to receive value: channel closed");
             pam_client::ErrorCode::CONV_ERR
         })?;
+        *lock_pending(&self.pending_prompt) = None;
 
         CString::new(value).map_err(|err| {
             tracing::error!("failed to convert value to C string: {:?}", err);
@@ -199,9 +286,9 @@ impl Conversation {
 
         futures::executor::block_on(async {
             self.msg_tx
-                .send(cosmic::Action::App(
+                .send(
                     common::Message::Prompt(crate::localize::pam_text(prompt), false, None).into(),
-                ))
+                )
                 .await
         })
         .map_err(|err| {
@@ -218,9 +305,7 @@ impl Conversation {
 
         futures::executor::block_on(async {
             self.msg_tx
-                .send(cosmic::Action::App(Message::Error(
-                    crate::localize::pam_text(prompt),
-                )))
+                .send(Message::Error(crate::localize::pam_text(prompt)))
                 .await
         })
         .map_err(|err| {
@@ -281,6 +366,8 @@ pub enum Message {
     OutputEvent(OutputEvent, WlOutput),
     SessionLockEvent(SessionLockEvent),
     Channel(mpsc::Sender<String>),
+    /// WMDE: the sender `pam_worker` listens on for locks.
+    PamWorker(mpsc::Sender<()>),
     DropdownToggle(Dropdown),
     DropdownClose(Dropdown),
     KeyboardLayout(usize),
@@ -329,9 +416,21 @@ pub struct App {
     inhibit_opt: Option<Arc<OwnedFd>>,
     value_tx_opt: Option<mpsc::Sender<String>>,
     authenticating: bool,
+    pam_start_tx: Option<mpsc::Sender<()>>,
 }
 
 impl App {
+    /// WMDE: tells `pam_worker` the session is locked: it starts an attempt, or shows the
+    /// prompt of the one an unlock from outside left waiting. Before the worker has
+    /// reported in, `Message::PamWorker` does this instead.
+    fn start_pam_attempt(&self) {
+        if let Some(pam_start_tx) = &self.pam_start_tx
+            && let Err(err) = pam_start_tx.try_send(())
+        {
+            tracing::warn!("failed to start a PAM attempt: {}", err);
+        }
+    }
+
     /// Mirrors the lock state into logind's LockedHint, which other programs read to tell
     /// a locked session (notification daemons, for one, hide banners while it is set).
     fn locked_hint(&self, locked: bool) -> Task<Message> {
@@ -702,6 +801,7 @@ impl cosmic::Application for App {
             inhibit_opt: None,
             value_tx_opt: None,
             authenticating: false,
+            pam_start_tx: None,
         };
 
         let task = if cfg!(feature = "logind") && app.flags.logind_available {
@@ -909,79 +1009,23 @@ impl cosmic::Application for App {
                         return Task::none();
                     }
 
-                    let username = self.flags.user_data.name.clone();
+                    // WMDE: this lock's task only ticks the clock. The PAM attempt runs in
+                    // `pam_worker`, which an unlock from outside does not end.
                     let (locked_task, locked_handle) =
                         cosmic::task::stream(cosmic::iced::stream::channel(
                             16,
-                            |mut msg_tx: futures::channel::mpsc::Sender<_>| async move {
+                            |mut output: futures::channel::mpsc::Sender<_>| async move {
                                 // Send heartbeat once a second to update time.
-                                let heartbeat_future = {
-                                    let mut output = msg_tx.clone();
-                                    async move {
-                                        let mut interval =
-                                            tokio::time::interval(Duration::from_secs(1));
+                                let mut interval = tokio::time::interval(Duration::from_secs(1));
 
-                                        loop {
-                                            output
-                                                .send(cosmic::Action::App(Message::None))
-                                                .await
-                                                .unwrap();
+                                loop {
+                                    output
+                                        .send(cosmic::Action::App(Message::None))
+                                        .await
+                                        .unwrap();
 
-                                            interval.tick().await;
-                                        }
-                                    }
-                                };
-
-                                let pam_future = async {
-                                    loop {
-                                        let attempt_start = tokio::time::Instant::now();
-                                        let (value_tx, value_rx) = mpsc::channel(16);
-                                        msg_tx
-                                            .send(cosmic::Action::App(Message::Channel(value_tx)))
-                                            .await
-                                            .unwrap();
-
-                                        let pam_res = {
-                                            let username = username.clone();
-                                            let msg_tx = msg_tx.clone();
-                                            task::spawn_blocking(move || {
-                                                pam_thread(
-                                                    username,
-                                                    Conversation { msg_tx, value_rx },
-                                                )
-                                            })
-                                            .await
-                                            .unwrap()
-                                        };
-
-                                        match pam_res {
-                                            Ok(()) => {
-                                                tracing::info!("successfully authenticated");
-                                                msg_tx
-                                                    .send(cosmic::Action::App(Message::Unlock))
-                                                    .await
-                                                    .unwrap();
-                                                break;
-                                            }
-                                            Err(err) => {
-                                                tracing::warn!("authentication error: {}", err);
-                                                msg_tx
-                                                    .send(cosmic::Action::App(Message::Error(
-                                                        pam_error_to_message(&err),
-                                                    )))
-                                                    .await
-                                                    .unwrap();
-                                            }
-                                        }
-
-                                        let retry_at = attempt_start + PAM_MIN_ATTEMPT_DURATION;
-                                        tokio::time::sleep_until(retry_at).await;
-                                    }
-                                };
-
-                                futures::pin_mut!(heartbeat_future);
-                                futures::pin_mut!(pam_future);
-                                futures::future::select(heartbeat_future, pam_future).await;
+                                    interval.tick().await;
+                                }
                             },
                         ))
                         .abortable();
@@ -993,6 +1037,7 @@ impl cosmic::Application for App {
                     self.state = State::Locked {
                         task_handle: locked_handle,
                     };
+                    self.start_pam_attempt();
 
                     // Allow suspend
                     self.inhibit_opt = None;
@@ -1076,6 +1121,12 @@ impl cosmic::Application for App {
             },
             Message::Channel(value_tx) => {
                 self.value_tx_opt = Some(value_tx);
+            }
+            Message::PamWorker(pam_start_tx) => {
+                self.pam_start_tx = Some(pam_start_tx);
+                if matches!(self.state, State::Locked { .. }) {
+                    self.start_pam_attempt();
+                }
             }
             // WMDE: a press outside an open list closes it, as it closes a menu. Only the list it
             // names: the press may be the one that opened another list.
@@ -1244,6 +1295,11 @@ impl cosmic::Application for App {
         let mut subscriptions = Vec::with_capacity(7);
 
         subscriptions.push(self.common.subscription().map(Message::from));
+
+        subscriptions.push(Subscription::run_with(
+            self.flags.user_data.name.clone(),
+            |username: &String| pam_worker(username.clone()),
+        ));
 
         // WMDE: no subscription to wmde-bg's state. The lock screen shows the fixed WMDE
         // picture, so a wallpaper change mid-session is not something it has to follow.
