@@ -7,7 +7,7 @@
 #
 # Split into two packages along that same line, because the roles have very different
 # costs. A WMDE session needs the LOCKER, so wmde-session depends on `wmde-greeter` -
-# and that package pulls nothing but wayland, xkbcommon and pam. The display manager
+# and that package pulls nothing but wayland, xkbcommon, pam and a font. The display manager
 # lives in `wmde-greeter-dm`: greetd, the root daemon, the system user, the units.
 # Nobody depends on it. Someone running WMDE under GDM or SDDM gets a working lock
 # screen and is never made to install a second display manager.
@@ -51,7 +51,8 @@ package_wmde-greeter() {
   # No greetd and no wmde-comp here: the locker is a plain Wayland client of whatever
   # compositor already runs the session, it execs nothing and it does not talk to the
   # greeter daemon.
-  depends=('glibc' 'gcc-libs' 'wayland' 'libxkbcommon' 'pam')
+  # noto-fonts: the toolkit embeds no fonts, the interface is drawn with Noto Sans.
+  depends=('glibc' 'gcc-libs' 'noto-fonts' 'wayland' 'libxkbcommon' 'pam')
   optdepends=('wmde-greeter-dm: use WMDE as the display manager too')
   backup=('etc/pam.d/wmde-greeter')
   cd "$srcdir/$pkgbase"
