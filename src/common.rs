@@ -559,7 +559,9 @@ impl<M: From<Message> + Send + 'static> Common<M> {
 
                 return blur(id, Some(rects)).discard();
             } else {
-                tracing::error!("no rectangle for surface {id:?}");
+                // WMDE: not an error. The subsurface reports itself open before its first
+                // layout; the rectangle comes right after and asks for the blur again.
+                tracing::debug!("no rectangle for surface {id:?} yet");
             }
         }
         Task::none()
